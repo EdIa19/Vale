@@ -20,6 +20,12 @@
       try{ actx = new (window.AudioContext || window.webkitAudioContext)(); }
       catch(e){ actx = null; }
     }
+    /* en varios navegadores móviles (Chrome/Android, Motorola incluido) el
+       AudioContext se crea "suspendido" aunque venga de un toque real del
+       usuario; hay que reanudarlo explícitamente o nunca suena nada. */
+    if(actx && actx.state === 'suspended'){
+      actx.resume().catch(() => {});
+    }
     return actx;
   }
 
@@ -57,13 +63,27 @@
     });
   }
 
-  /* intenta reproducir música de fondo si el archivo assets/song.mp3 existe.
+  /* intenta reproducir música de fondo si el archivo song.mp3 existe.
      Si no existe o el navegador bloquea el autoplay, falla en silencio. */
   const bgMusic = new Audio('song.mp3');
   bgMusic.loop = true;
   bgMusic.volume = 0.55;
+  bgMusic.preload = 'auto';
+  bgMusic.setAttribute('playsinline', ''); /* evita pantalla de reproductor a pantalla completa en algunos Android */
+
   function startBgMusic(){
-    bgMusic.play().catch(() => { /* no hay archivo de música o autoplay bloqueado: seguimos sin música */ });
+    const p = bgMusic.play();
+    if(p && p.catch){
+      p.catch(() => {
+        /* algunos navegadores móviles bloquean este primer intento aunque
+           venga de un toque real; reintentamos en el siguiente toque/click
+           como red de seguridad, sin reiniciar la canción desde 0 */
+        const retry = () => { bgMusic.play().catch(() => {}); };
+        document.addEventListener('touchend', retry, {once:true, passive:true});
+        document.addEventListener('pointerup', retry, {once:true});
+        document.addEventListener('click', retry, {once:true});
+      });
+    }
   }
 
   /* ======================================================
@@ -367,13 +387,14 @@
   /* ======================================================
      PANTALLA 4 — FINAL
      ====================================================== */
-  const MESSAGES = [
+   const MESSAGES = [
     'Cada clic, cada foto, cada abrazo de esta página... todo esto somos nosotros.',
     'No existe una versión de mí que no te elija a ti.',
     'Y esta página va a estar aquí siempre que la necesites.'
   ];
   const FINAL_TEXT = 'Si alguna vez vuelves a pensar que eres una mala novia, vuelve a esta página y recuerda que, para mí, eres el amor de mi vida. ❤️';
   const MESSAGE_SEQUENCE = [...MESSAGES, FINAL_TEXT];
+
 
   let finalInited = false;
   let heartsInterval = null;
@@ -473,6 +494,7 @@
       {src:'collage-historia.jpg',  top:'74%', left:'42%', rot:5,
       msg:'Cada historia que subes, cada selfie, cada detalle tuyo... yo los guardo todos como si fueran un tesoro. Eres, sin duda, la persona que más me gusta ver, tanto en fotos como en la vida real.'}
   ];
+
 
   function runCollageSequence(){
     const wrap = $('#finalCollage');
